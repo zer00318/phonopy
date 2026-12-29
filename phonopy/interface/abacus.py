@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from phonopy.interface.vasp import check_forces, get_drift_forces
 from phonopy.structure.atomic_data import get_atomic_data
 from phonopy.structure.atoms import PhonopyAtoms
+from phonopy.structure.cells import argsort_by_key
 
 _re_float = r"[-+]?\d+\.*\d*(?:[Ee][-+]\d+)?"
 
@@ -242,12 +243,26 @@ def get_abacus_structure(
     orbitals: dict[str, str] | None = None,
     abfs: dict[str, str] | None = None,
 ) -> str:
-    """Return ABACUS structure in text."""
+    """Return ABACUS structure in text.
+
+    STRU has one block of atoms per element. Atoms are therefore written grouped
+    by element, and atoms of one element keep their order.
+
+    """
     empty_line = ""
     line = []
     line.append("ATOMIC_SPECIES")
     elements = list(Counter(atoms.symbols).keys())
     numbers = list(Counter(atoms.symbols).values())
+    perm = argsort_by_key(atoms.symbols)
+    if perm != list(range(len(perm))):
+        warnings.warn(
+            "Atoms are not grouped by element in the cell, but they are in the STRU "
+            "file. Forces calculated by ABACUS are in the order of atoms in the STRU "
+            "file, which is different from that in the cell. To have the same order, "
+            "sort the atoms of the unit cell by element beforehand.",
+            stacklevel=2,
+        )
     if pps is None:
         warnings.warn(
             "Optional structure information (pseudopotential filenames) is missing.\n"
@@ -289,7 +304,7 @@ def get_abacus_structure(
     index = 0
     for i, elem in enumerate(elements):
         line.append(f"{elem}\n{0}\n{numbers[i]}")
-        for j in range(index, index + numbers[i]):
+        for j in perm[index : index + numbers[i]]:
             if atoms.magnetic_moments is not None:
                 line_part = (
                     " ".join(_list_elem2str(atoms.scaled_positions[j])) + " 1 1 1"

@@ -17,6 +17,7 @@ from phonopy.interface.abacus import (
     write_supercells_with_displacements,
 )
 from phonopy.interface.phonopy_yaml import read_cell_yaml
+from phonopy.structure.atoms import PhonopyAtoms
 from phonopy.structure.cells import isclose
 
 data_dir = os.path.dirname(os.path.abspath(__file__))
@@ -136,6 +137,57 @@ def test_write_abacus_roundtrip_noncolin_mag():
 
     assert isclose(cell, cell2)
     assert pps2 == pps
+
+
+def _get_interleaved_cell(magnetic_moments=None) -> PhonopyAtoms:
+    """Return a cell in which atoms are not grouped by element."""
+    return PhonopyAtoms(
+        cell=np.diag([4.0, 4.5, 8.0]),
+        scaled_positions=[
+            [0, 0, 0],
+            [0.5, 0.5, 0.125],
+            [0, 0, 0.5],
+            [0.5, 0.5, 0.625],
+            [0.5, 0, 0.25],
+        ],
+        symbols=["Ga", "As", "Ga", "As", "Ga"],
+        magnetic_moments=magnetic_moments,
+    )
+
+
+@pytest.mark.filterwarnings("ignore:Atoms are not grouped by element")
+@pytest.mark.parametrize(
+    "magnetic_moments",
+    [
+        None,
+        [1.0, 2.0, 3.0, 4.0, 5.0],
+        [[1.0, 0, 0], [0, 2.0, 0], [0, 0, 3.0], [4.0, 0, 0], [0, 5.0, 0]],
+    ],
+)
+def test_write_abacus_interleaved_elements(helper_methods, tmp_path, magnetic_moments):
+    """Each atom keeps its element and moment when elements are interleaved."""
+    cell = _get_interleaved_cell(magnetic_moments)
+    write_abacus(tmp_path / "STRU", cell, {"Ga": "Ga.upf", "As": "As.upf"})
+    cell2, _, _, _ = read_abacus(tmp_path / "STRU")
+
+    helper_methods.compare_cells(cell2, cell)
+    # Atoms of one element keep their order.
+    assert cell2.symbols == ["Ga", "Ga", "Ga", "As", "As"]
+    helper_methods.compare_positions_with_order(
+        cell2.scaled_positions, cell.scaled_positions[[0, 2, 4, 1, 3]], cell.cell
+    )
+
+
+def test_write_abacus_warns_change_of_atom_order(tmp_path):
+    """Warning is given only when STRU has a different order of atoms."""
+    pps = {"Ga": "Ga.upf", "As": "As.upf"}
+    with pytest.warns(UserWarning, match="Atoms are not grouped by element"):
+        write_abacus(tmp_path / "STRU", _get_interleaved_cell(), pps)
+
+    cell, pps, orbitals, abfs = read_abacus(_stru("NaCl-abacus-mag.stru"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        write_abacus(tmp_path / "STRU", cell, pps, orbitals, abfs)
 
 
 # ── get_abacus_structure content tests ───────────────────────────────────
